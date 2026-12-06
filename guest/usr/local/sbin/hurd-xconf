@@ -1,0 +1,6 @@
+#!/bin/sh
+# Pick the X configuration for the graphics card: the vmware driver for
+# QEMU/UTM's vmware-svga (PCI 15ad:0405), vesa for everything else.
+if lspci -n 2>/dev/null | grep -q "15ad:0405"; then c=vmware; else c=vesa; fi
+cmp -s /etc/X11/xorg.conf.$c /etc/X11/xorg.conf || cp /etc/X11/xorg.conf.$c /etc/X11/xorg.conf
+echo $c

@@ -1,0 +1,12 @@
+<!doctype html><title>WEBGL PENDING</title><canvas id=c width=64 height=64></canvas>
+<script>
+try {
+  const gl = document.getElementById('c').getContext('webgl');
+  if (!gl) throw 'no webgl context';
+  const d = gl.getExtension('WEBGL_debug_renderer_info');
+  const r = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  gl.clearColor(1, 0.5, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  document.title = 'WEBGL OK ' + px.join(',') + ' ' + r;
+} catch (e) { document.title = 'WEBGL FAIL ' + e; }
+</script>

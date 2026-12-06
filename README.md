@@ -1,0 +1,76 @@
+# hurd-desktop-utm
+
+Debian GNU/Hurd x86_64 as a small desktop on a Mac: a UTM (and plain QEMU)
+image that boots the SMP GNU Mach kernel on four processors straight into
+X with icewm and Chromium, in about two minutes on an Apple M3 Ultra
+(emulated x86_64, no KVM).
+
+This repository holds what turns the Debian GNU/Hurd system into that
+desktop, the tools used to test and debug it, findings, and the
+ready-to-run images (see [Releases](https://github.com/MevPR/hurd-desktop-utm/releases)).
+The kernel, Hurd and glibc fixes it runs on live in their own repositories:
+
+| Repository | What |
+|---|---|
+| [mach-SMP](https://github.com/MevPR/mach-SMP) | GNU Mach with all CPUs usable (`smp_pset=default`) and the SMP fixes |
+| [hurd-SMP](https://github.com/MevPR/hurd-SMP) | fixes to the Hurd libraries and servers |
+| [hurd-glibc](https://github.com/MevPR/hurd-glibc) | fixes to glibc's Hurd port |
+| [chromium-hurd](https://github.com/MevPR/chromium-hurd) | Chromium for the Hurd |
+| **hurd-desktop-utm** (this one) | the desktop image for UTM/QEMU, test and debug tools |
+
+## The desktop
+
+- Boots on tty1 into X (`guest/usr/local/sbin/hurd-autox`, from
+  `/etc/inittab`): icewm, an xterm with the number of CPUs and the ssh
+  address, and Chromium on https://www.duckduckgo.com
+  (`guest/root/.xinitrc`). Leaving X gives the normal login prompt;
+  `touch /etc/hurd-autox.disabled` turns the autostart off.
+- 1920×1080 (`Modes` in the X configuration, 1280×800 and 1024×768 as
+  fallbacks); Chromium sizes its window to the screen.
+- X driver chosen per graphics card by `guest/usr/local/sbin/hurd-xconf`:
+  `vmware` for QEMU/UTM's vmware-svga (PCI 15ad:0405, 2D acceleration
+  without a kernel driver), `vesa` for the standard VGA.
+- Absolute mouse through the vmmouse X driver and QEMU's `vmport`.
+- Chromium runs with `--disable-gpu`; `touch /etc/chromium-x.gpu` starts
+  it with the GPU process instead (ANGLE on SwiftShader Vulkan, WebGL
+  works, the start takes about 10% longer). Mesa 20.2.6 on the Hurd has
+  no working GLX client, so ANGLE on OpenGL is not available.
+- After a forced power-off the boot repairs the root file system by
+  itself (`FSCKFIX=yes` in `guest/etc/default/rcS`).
+
+UTM settings that matter: machine i440FX ("pc", not q35) with the
+additional QEMU arguments `-device ahci,id=ahci`,
+`-device ide-hd,drive=<drive id>,bus=ahci.0,bootindex=0` and
+`-machine vmport=on`; display "vmware-svga" (or "VGA"); network "Shared".
+Keep the UTM window visible while it boots: macOS App Nap throttles a
+hidden VM to a fraction of its speed.
+
+## Tools
+
+| File | What |
+|---|---|
+| `tools/bootbench.py` | boots an image under QEMU the way UTM does and times ssh, console, page title and the painted DuckDuckGo logo |
+| `tools/hunt.sh` | runs N boots and, on a failure, collects the screen, the guest's process tree and gdb backtraces of stuck children, and every kernel thread through QEMU's gdbstub |
+| `tools/collect.sh` | the in-guest part of that collection |
+| `tools/utmbench.sh` | the same timing for the VM in real UTM |
+| `tools/machthreads.py` | lldb commands for a stopped GNU Mach (x86_64) through QEMU's gdbstub: `machthreads` (every task and thread with state, wait event, continuation, receive object and kernel backtrace), `machports` (receive rights and port sets with queued messages and waiting receivers), `machfind` (which tasks hold rights to given ports) |
+| `tools/machintr.py` | lldb command `machintr`: user-space interrupt handlers of GNU Mach with their unacknowledged count |
+| `tools/finalize-image.sh` | in-guest cleanup before an image is shipped |
+| `tests/memcheck.c` | fills more memory than the RAM with a pattern and checks it on every pass |
+| `tests/mon.sh` | writes memory counters and every thread's wait state to the serial port every 15 s, so the last record before a hang survives it |
+| `tests/webgl.html` | draws with WebGL, reads the pixel back and puts the result and the renderer into the page title |
+
+Using the lldb commands, with QEMU started with a monitor socket:
+
+```sh
+echo 'gdbserver tcp:127.0.0.1:1234' | socat - UNIX-CONNECT:mon.sock
+lldb -o 'command script import tools/machthreads.py' \
+     -o 'target create gnumach' -o 'gdb-remote 127.0.0.1:1234' \
+     -o 'machthreads rumpdisk mach-defpager'
+```
+
+`gnumach` is the unstripped kernel the image boots, from the kernel build.
+
+## Work by
+
+Magnus Reimann, done together with Claude (an AI model by Anthropic).

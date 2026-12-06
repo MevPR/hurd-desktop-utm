@@ -1,0 +1,3 @@
+#!/bin/sh
+# Print the IPv4 address pfinet was configured with (e.g. by DHCP).
+fsysopts /servers/socket/2 2>/dev/null | tr ' ' '\n' | sed -n 's/^--address=//p' | head -1

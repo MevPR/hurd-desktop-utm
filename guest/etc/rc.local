@@ -1,0 +1,11 @@
+#!/bin/sh
+# The image comes with fixed ssh host keys; generate any that are missing.
+if [ ! -f /etc/ssh/ssh_host_ed25519_key ]; then
+  ssh-keygen -A && /etc/init.d/ssh restart
+fi
+# Let /usr/local/sbin/hurd-autox start X once in this boot.
+rm -f /run/hurd-autox.done
+# Show the ssh address on the login screen.
+sed -i "/^ssh: /d" /etc/issue
+a=$(/usr/local/bin/hurd-ip); [ -n "$a" ] && echo "ssh: ssh root@$a" >> /etc/issue
+exit 0

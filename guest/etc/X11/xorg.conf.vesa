@@ -1,0 +1,41 @@
+# Debian GNU/Hurd under QEMU/UTM: standard VGA through the VESA BIOS,
+# keyboard and mouse through the Hurd console's repeaters (/dev/cons/kbd,
+# /dev/cons/mouse; the hurd-console needs --repeat=kbd --repeat=mouse).
+Section "ServerLayout"
+   Identifier "Hurd"
+   Screen "Screen0"
+   InputDevice "Generic Keyboard" "CoreKeyboard"
+   InputDevice "Generic Mouse" "CorePointer"
+EndSection
+
+Section "ServerFlags"
+   Option "AutoAddDevices" "false"
+EndSection
+
+Section "InputDevice"
+   Identifier "Generic Keyboard"
+   Driver "kbd"
+   Option "XkbOptions" "terminate:ctrl_alt_bksp"
+EndSection
+
+Section "InputDevice"
+   Identifier "Generic Mouse"
+   Driver "vmmouse"
+   Option "Protocol" "osmouse"
+   Option "Device" "/dev/mouse"
+EndSection
+
+Section "Device"
+   Identifier "VGA"
+   Driver "vesa"
+EndSection
+
+Section "Screen"
+   Identifier "Screen0"
+   Device "VGA"
+   DefaultDepth 24
+   SubSection "Display"
+      Depth 24
+      Modes "1920x1080" "1280x800" "1024x768"
+   EndSubSection
+EndSection

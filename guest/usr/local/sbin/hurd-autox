@@ -1,0 +1,31 @@
+#!/bin/sh
+# /etc/inittab entry for tty1.  On the first start after boot, run X with
+# icewm and Chromium for root (see /root/.xinitrc); afterwards, or when
+# /etc/hurd-autox.disabled exists, the normal login prompt.
+if [ ! -e /etc/hurd-autox.disabled ] && [ ! -e /run/hurd-autox.done ]; then
+  # init gives us the tty1 that the Hurd console replaces when it starts:
+  # our descriptors for it then die (even dup fails), so do not use them.
+  exec </dev/null >/dev/null 2>&1
+  trap '' HUP
+  # X needs the keyboard and mouse repeaters of the Hurd console.
+  i=0
+  while [ ! -e /dev/cons/kbd ] && [ $i -lt 120 ]; do sleep 1; i=$((i+1)); done
+  : > /run/hurd-autox.done
+  export HOME=/root USER=root LOGNAME=root SHELL=/bin/bash
+  export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  cd /root
+  : > /root/.hurd-autox.log
+  echo "hurd-autox: X driver $(/usr/local/sbin/hurd-xconf)" >> /root/.hurd-autox.log
+  # An X session that ran for a minute was ended by the user; one that
+  # ended at once failed to start: try again, up to three times.
+  n=0
+  while [ $n -lt 3 ]; do
+    n=$((n+1)); t0=$(date +%s)
+    echo "hurd-autox: start $n at $(date +%T)" >> /root/.hurd-autox.log
+    startx </dev/tty1 >>/root/.hurd-autox.log 2>&1
+    [ $(( $(date +%s) - t0 )) -ge 60 ] && break
+    cp /var/log/Xorg.0.log /root/.hurd-autox.Xorg.$n.log 2>/dev/null
+    sleep 2
+  done
+fi
+exec /sbin/getty --noclear 38400 tty1

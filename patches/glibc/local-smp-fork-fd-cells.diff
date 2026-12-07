@@ -1,0 +1,97 @@
+--- a/sysdeps/mach/hurd/_Fork.c	2026-12-07 08:49:12
++++ b/sysdeps/mach/hurd/_Fork.c	2026-12-07 08:49:12
+@@ -20,6 +20,7 @@
+ #include <hurd.h>
+ #include <hurd/signal.h>
+ #include <hurd/id.h>
++#include <hurd/fd.h>
+ #include <hurd/threadvar.h>
+ #include <setjmp.h>
+ #include <thread_state.h>
+@@ -39,6 +40,44 @@
+ /* Things that want to be locked while forking.  */
+ symbol_set_declare (_hurd_fork_locks)
+ 
++/* Lock or unlock the port cells of all file descriptors.  The caller
++   holds _hurd_dtable_lock (one of _hurd_fork_locks), so the table does
++   not change meanwhile.  Other threads take a descriptor's cells for
++   every I/O on it without the dtable lock; if one of them was stopped
++   by proc_dostop while holding a cell, the child would inherit that
++   cell locked, and its next use of the descriptor, or any descriptor
++   allocation (which visits every cell), would wait forever.
++   _hurd_port2fd holds a descriptor's port cell while it takes the
++   CTTYID cell of _hurd_ports, so these must be locked before the
++   standard port cells.  */
++static void
++lock_dtable_cells (void)
++{
++  int i;
++  for (i = 0; i < _hurd_dtablesize; ++i)
++    {
++      struct hurd_fd *d = _hurd_dtable[i];
++      if (d == NULL)
++	continue;
++      __spin_lock (&d->port.lock);
++      __spin_lock (&d->ctty.lock);
++    }
++}
++
++static void
++unlock_dtable_cells (void)
++{
++  int i;
++  for (i = 0; i < _hurd_dtablesize; ++i)
++    {
++      struct hurd_fd *d = _hurd_dtable[i];
++      if (d == NULL)
++	continue;
++      __spin_unlock (&d->ctty.lock);
++      __spin_unlock (&d->port.lock);
++    }
++}
++
+ /* Things that want to be called before we fork, to prepare the parent for
+    task_create, when the new child task will inherit our address space.  */
+ DEFINE_HOOK (_hurd_fork_prepare_hook, (void));
+@@ -128,6 +167,10 @@
+       newtask = MACH_PORT_NULL;
+       thread = sigthread = MACH_PORT_NULL;
+       newproc = MACH_PORT_NULL;
++
++      /* Lock the descriptors' port cells, so that no thread is stopped
++	 holding one while we copy the address space.  */
++      lock_dtable_cells ();
+ 
+       /* Lock all the port cells for the standard ports while we copy the
+ 	 address space.  We want to insert all the send rights into the
+@@ -424,6 +467,7 @@
+ 	 copies too.  */
+       for (i = 0; i < _hurd_nports; ++i)
+ 	__spin_unlock (&_hurd_ports[i].lock);
++      unlock_dtable_cells ();
+       ports_locked = 0;
+ 
+       /* Create the child main user thread and signal thread.  */
+@@ -554,8 +598,11 @@
+ 
+     lose:
+       if (ports_locked)
+-	for (i = 0; i < _hurd_nports; ++i)
+-	  __spin_unlock (&_hurd_ports[i].lock);
++	{
++	  for (i = 0; i < _hurd_nports; ++i)
++	    __spin_unlock (&_hurd_ports[i].lock);
++	  unlock_dtable_cells ();
++	}
+ 
+       resume_threads ();
+ 
+@@ -608,6 +655,8 @@
+ 	 inserted send rights with the names that were in the cells then.  */
+       for (i = 0; i < _hurd_nports; ++i)
+ 	__spin_unlock (&_hurd_ports[i].lock);
++      /* Likewise the descriptors' port cells.  */
++      unlock_dtable_cells ();
+ 
+       /* Claim our sigstate structure and unchain the rest: the
+ 	 threads existed in the parent task but don't exist in this

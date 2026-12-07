@@ -10,7 +10,9 @@ x=$(awk '$5 ~ /xinit$/ {print $1}' /tmp/ps.txt | head -1)
 echo "==== candidates: $(tr '\n' ' ' < /tmp/stuck.txt)"
 for p in $(sort -u /tmp/stuck.txt); do
   echo "==== gdb $p: $(awk -v p=$p '$1 == p' /tmp/ps.txt | cut -c1-120)"
-  timeout 120 gdb -q -batch -p $p -ex "info threads" -ex "thread apply all bt 16" 2>&1 | grep -v "^\[New\|^warning" | head -80
+  exe=$(awk -v p=$p '$1 == p {print $5}' /tmp/ps.txt)
+  case $exe in /*) ;; *) exe=$(command -v "$exe") ;; esac
+  timeout 600 gdb -q -batch -readnever -ex "info threads" -ex "thread apply all bt 20" -ex "info sharedlibrary" "$exe" $p 2>&1 | grep -v "^\[New\|^warning" | head -120
 done
 echo "==== autox"; cat /root/.hurd-autox.log
 echo "==== chromium"; grep -v dbus /tmp/chromium-x.log 2>/dev/null | tail -25

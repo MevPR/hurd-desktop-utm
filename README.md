@@ -70,6 +70,9 @@ hidden VM to a fraction of its speed.
 - [Swap on Debian GNU/Hurd: three deadlocks](docs/swap-deadlocks.md):
   why the system stopped as soon as it had to page, and the fixes
   ([gnumach](patches/gnumach), [netdde](patches/netdde)).
+- [The rare start hang: fork leaves a descriptor locked in the child](docs/fork-fd-cells.md):
+  a glibc bug in the Hurd's fork that made about one start in 30 to 80
+  stop without a GPU process ([glibc](patches/glibc)).
 
 ## Tools
 
@@ -82,9 +85,12 @@ hidden VM to a fraction of its speed.
 | `tools/machthreads.py` | lldb commands for a stopped GNU Mach (x86_64) through QEMU's gdbstub: `machthreads` (every task and thread with state, wait event, continuation, receive object and kernel backtrace), `machports` (receive rights and port sets with queued messages and waiting receivers), `machfind` (which tasks hold rights to given ports) |
 | `tools/machintr.py` | lldb command `machintr`: user-space interrupt handlers of GNU Mach with their unacknowledged count |
 | `tools/machksusp.py` | lldb command `machksusp` for a debug kernel that logs who suspends kernel threads |
+| `tools/chromeloop.sh` | in the guest: starts Chromium again and again on an Xvfb display of its own and stops when a child of the browser has not exec'd |
+| `tools/fdlocks.gdb` | gdb script: the lock word of every file descriptor cell of a Hurd process |
 | `tools/swaprun.sh` | one 1 GB boot with a swap disk, Chromium and memcheck, reporting whether memcheck completes |
 | `tools/finalize-image.sh` | in-guest cleanup before an image is shipped |
 | `tests/memcheck.c` | fills more memory than the RAM with a pattern and checks it on every pass |
+| `tests/forkfd.c` | forks while other threads do I/O on descriptors; reports children that hang before `open` returns |
 | `tests/mon.sh` | writes memory counters and every thread's wait state to the serial port every 15 s, so the last record before a hang survives it |
 | `tests/webgl.html` | draws with WebGL, reads the pixel back and puts the result and the renderer into the page title |
 

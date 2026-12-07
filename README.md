@@ -18,6 +18,21 @@ The kernel, Hurd and glibc fixes it runs on live in their own repositories:
 | [chromium-hurd](https://github.com/MevPR/chromium-hurd) | Chromium for the Hurd |
 | **hurd-desktop-utm** (this one) | the desktop image for UTM/QEMU, test and debug tools |
 
+## Getting it
+
+From the [latest release](https://github.com/MevPR/hurd-desktop-utm/releases/latest):
+
+- **UTM**: download `Hurd-Desktop-v1.0.utm.zip`, unzip it and open the
+  `.utm` bundle (double-click, or File → Open in UTM). Start it and keep
+  the window visible.
+- **QEMU**: download `hurd-desktop-v1.0.qcow2`, `hurd-desktop-swap-2G.qcow2`
+  and [`run-hurd-desktop.sh`](run-hurd-desktop.sh), then run
+  `sh run-hurd-desktop.sh` (`MEM=1G`, `CPUS=2`, `HEADLESS=1`, `SWAP=` to
+  leave out the swap disk).
+
+Login `root`, password `hurd`: change it with `passwd`. Each copy generates
+its own ssh host keys on the first boot.
+
 ## The desktop
 
 - Boots on tty1 into X (`guest/usr/local/sbin/hurd-autox`, from
@@ -37,11 +52,16 @@ The kernel, Hurd and glibc fixes it runs on live in their own repositories:
   no working GLX client, so ANGLE on OpenGL is not available.
 - After a forced power-off the boot repairs the root file system by
   itself (`FSCKFIX=yes` in `guest/etc/default/rcS`).
+- Swap on a second disk (`/dev/wd1s1`, 2 GB in the release), so the system
+  also runs with 1 GB of memory; it boots without that disk as well. This
+  needs the [three swap fixes](docs/swap-deadlocks.md), which the image has.
 
 UTM settings that matter: machine i440FX ("pc", not q35) with the
 additional QEMU arguments `-device ahci,id=ahci`,
-`-device ide-hd,drive=<drive id>,bus=ahci.0,bootindex=0` and
-`-machine vmport=on`; display "vmware-svga" (or "VGA"); network "Shared".
+`-device ide-hd,drive=<drive id>,bus=ahci.0,bootindex=0`,
+`-device ide-hd,drive=<swap drive id>,bus=ahci.1` and `-machine vmport=on`
+(UTM names a drive `drive` followed by its identifier, and both drives use
+the interface "None"); display "vmware-svga" (or "VGA"); network "Shared".
 Keep the UTM window visible while it boots: macOS App Nap throttles a
 hidden VM to a fraction of its speed.
 

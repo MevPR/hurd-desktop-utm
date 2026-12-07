@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start the hurd-desktop-utm v1.0 Debian GNU/Hurd image under QEMU.
+# Start the hurd-desktop-utm v1.1 Debian GNU/Hurd image under QEMU.
 #   sh run-hurd-desktop.sh                  4 CPUs, 8 GB, window
 #   CPUS=2 MEM=1G sh run-hurd-desktop.sh    with less memory (pages to swap)
 #   HEADLESS=1 sh run-hurd-desktop.sh       no window; log in with ssh
@@ -10,7 +10,7 @@
 # the display is vmware-svga at 1920x1080.
 # The second disk (hurd-desktop-swap-2G.qcow2) is swap; the image boots
 # without it as well.  Needs QEMU >= 5.1 (zstd-compressed qcow2).
-IMG=${IMG:-hurd-desktop-v1.0.qcow2}
+IMG=${IMG:-hurd-desktop-v1.1.qcow2}
 SWAP=${SWAP-hurd-desktop-swap-2G.qcow2}
 CPUS=${CPUS:-4}
 MEM=${MEM:-8G}

@@ -22,10 +22,10 @@ The kernel, Hurd and glibc fixes it runs on live in their own repositories:
 
 From the [latest release](https://github.com/MevPR/hurd-desktop-utm/releases/latest):
 
-- **UTM**: download `Hurd-Desktop-v1.1.utm.zip`, unzip it and open the
+- **UTM**: download `Hurd-Desktop-v1.2.utm.zip`, unzip it and open the
   `.utm` bundle (double-click, or File → Open in UTM). Start it and keep
   the window visible.
-- **QEMU**: download `hurd-desktop-v1.1.qcow2`, `hurd-desktop-swap-2G.qcow2`
+- **QEMU**: download `hurd-desktop-v1.2.qcow2`, `hurd-desktop-swap-2G.qcow2`
   and [`run-hurd-desktop.sh`](run-hurd-desktop.sh), then run
   `sh run-hurd-desktop.sh` (`MEM=1G`, `CPUS=2`, `HEADLESS=1`, `SWAP=` to
   leave out the swap disk).

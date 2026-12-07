@@ -1,0 +1,101 @@
+From b1360b6f23e6384857d58737f8e741c6a839a7f9 Mon Sep 17 00:00:00 2001
+From: Magnus Reimann <magnus.reimann@mailbox.org>
+Date: Mon, 7 Dec 2026 16:32:41 +0100
+Subject: [PATCH 3/3] pflocal: do not release the ports of a failed send twice
+
+When S_socket_send failed, it deallocated the ports passed with the
+message itself and then returned the error.  On an error return the
+server loop (mach_msg_server_timeout) destroys the request message,
+and the port rights in it, so every failed send with ports (sendmsg
+with SCM_RIGHTS on a socket whose peer is gone, which fails with
+EPIPE) released those rights twice.  The second time the names could
+already denote other rights of pflocal: a client's socket port, or the
+reply port of another RPC.  The kernel logged "pflocal deallocating a
+bogus port" and "looked up a bogus port" for replies, and clients lost
+their sockets: an X client got SIGLOST on its connection to the X
+server and exited, ending the X session.
+
+Leave the ports to the destruction of the request; drop only the
+reference to the source address, which is pflocal's own.
+
+pipe_send can fail after it has queued a control packet holding the
+ports, while it waits for room for the data.  The ports belong to the
+queue then (a reader may already have taken them), so report the send
+as done, with the amount written so far, as for a partial write,
+instead of failing and having the caller release them as well.
+
+	* pflocal/socket.c (S_socket_send): Do not deallocate PORTS on error.
+	* libpipe/pipe.c (pipe_send): Report success once the control packet
+	has been queued.
+---
+ libpipe/pipe.c   | 10 ++++++++--
+ pflocal/socket.c | 16 +++++++---------
+ 2 files changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/libpipe/pipe.c b/libpipe/pipe.c
+index ceb9b48b..976ea4e9 100644
+--- a/libpipe/pipe.c
++++ b/libpipe/pipe.c
+@@ -336,6 +336,7 @@ pipe_send (struct pipe *pipe, int noblock, void *source,
+ {
+   error_t err;
+   size_t done;
++  int queued_control = 0;
+ 
+   /* Nothing to do.  */
+   if (data_len == 0 && control_len == 0 && num_ports == 0)
+@@ -386,6 +387,9 @@ pipe_send (struct pipe *pipe, int noblock, void *source,
+ 
+       if (err)
+ 	return err;
++
++      /* The control packet, with any PORTS, is in the queue now.  */
++      queued_control = 1;
+     }
+ 
+   done = 0;
+@@ -454,10 +458,12 @@ pipe_send (struct pipe *pipe, int noblock, void *source,
+     }
+   while (!noblock && !err && done < data_len);
+ 
+-  if (done)
++  if (done || queued_control)
+     {
+       /* We have done some of it, we have to report it even in case of
+-	 errors. */
++	 errors.  This includes a control packet without data yet: it holds
++	 the PORTS now, so the caller must not release them as it would
++	 after a failure.  */
+       /* We leave PIPE locked here, assuming the caller will soon unlock
+ 	 it and allow others access.  */
+       *amount = done;
+diff --git a/pflocal/socket.c b/pflocal/socket.c
+index d60bece3..02033dd3 100644
+--- a/pflocal/socket.c
++++ b/pflocal/socket.c
+@@ -356,15 +356,13 @@ S_socket_send (struct sock_user *user, struct addr *dest_addr, int flags,
+ 	    pipe_release_writer (pipe);
+ 	}
+ 
+-      if (err)
+-	/* The send failed, so free any resources it would have consumed
+-	   (mig gets rid of memory, but we have to do everything else). */
+-	{
+-	  if (source_addr)
+-	    ports_port_deref (source_addr);
+-	  while (num_ports-- > 0)
+-	    mach_port_deallocate (mach_task_self (), *ports++);
+-	}
++      if (err && source_addr)
++	/* The send failed, so drop the reference it would have consumed.
++	   Not the PORTS: when we return an error, the server loop destroys
++	   the request message, and the rights in it with it; deallocating
++	   them here as well released them twice, and the second time the
++	   names could already denote other rights.  */
++	ports_port_deref (source_addr);
+     }
+ 
+   if (dest_sock)
+-- 
+2.54.0 (Apple Git-157)
+

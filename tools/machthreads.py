@@ -79,7 +79,7 @@ def machthreads(debugger, command, result, internal_dict):
             pcb = th.GetChildMemberWithName('pcb')
             try:
                 iss = pcb.Dereference().GetChildMemberWithName('iss')
-                urip = iss.GetChildMemberWithName('rip').GetValueAsUnsigned()
+                urip = iss.GetChildMemberWithName('eip').GetValueAsUnsigned()
                 line += ' user-rip=%s' % hex(urip)
             except Exception:
                 pass

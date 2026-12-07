@@ -4,10 +4,15 @@
 # A child of the browser that still has the browser's arguments (forked,
 # not exec'd) after 60 s is reported in /tmp/cl-TAG.result and left running.
 N=${1:-100}; TAG=${2:-a}; R=/tmp/cl-$TAG.result; : > $R
-# Own X server, so the loop does not depend on the desktop session.
-D=:$(( $(printf %d "'$TAG") - 86 ))
-Xvfb $D -screen 0 1280x800x24 -nolisten tcp > /tmp/cl-$TAG.xvfb 2>&1 &
-sleep 5
+# Own X server, so the loop does not depend on the desktop session;
+# CL_DISPLAY=:0 uses the desktop's instead.
+if [ -n "$CL_DISPLAY" ]; then
+  D=$CL_DISPLAY; export XAUTHORITY=/root/.Xauthority
+else
+  D=:$(( $(printf %d "'$TAG") - 86 ))
+  Xvfb $D -screen 0 1280x800x24 -nolisten tcp > /tmp/cl-$TAG.xvfb 2>&1 &
+  sleep 5
+fi
 i=0
 while [ $i -lt $N ]; do
   i=$((i+1)); dir=/tmp/cl-$TAG; rm -rf $dir

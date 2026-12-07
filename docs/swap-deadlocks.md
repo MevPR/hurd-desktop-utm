@@ -129,7 +129,8 @@ included.
 | Debian kernel or SMP kernel, no fixes | stops within 4 minutes, every time |
 | NIC on its own IRQ, no fixes | stops (deadlock 2 or 3) |
 | gsync fix only, NIC on its own IRQ | stops (deadlock 3) |
-| all three fixes, shared IRQ as in UTM | memcheck completes with 0 errors in 3 of 3 runs (57 to 70 minutes each, up to 229 MB of swap in use) |
+| all three fixes, shared IRQ as in UTM | memcheck completes with 0 errors in 4 of 4 runs (57 to 70 minutes each, up to 229 MB of swap in use) |
+| all three fixes, 8 GB, no swap (regression) | 15 of 15 boots to a painted page |
 
 Under emulation (QEMU TCG) the heaviest paging takes most of an hour,
 during which ssh does not answer; the system then continues normally.

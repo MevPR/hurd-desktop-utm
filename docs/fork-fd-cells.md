@@ -60,7 +60,9 @@ and is correct.
 ## Fix
 
 [`patches/glibc/local-smp-fork-fd-cells.diff`](../patches/glibc/local-smp-fork-fd-cells.diff)
-(Debian glibc 2.43-7, as 2.43-7+smp2): `_Fork` locks the port and ctty
+(Debian glibc 2.43-7, as 2.43-7+smp2; as a commit on upstream glibc:
+[hurd-glibc `hurd-fork-fd-cells`](https://github.com/MevPR/hurd-glibc/commits/hurd-fork-fd-cells),
+also in `hurd-smp` and `main` there): `_Fork` locks the port and ctty
 cells of every descriptor before the standard port cells and before
 stopping the other threads, and unlocks them in the parent once the
 address space and the rights are copied, and in the child. The dtable lock

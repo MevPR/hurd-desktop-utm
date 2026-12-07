@@ -5,8 +5,10 @@
 #   machthreads [name-substring ...]
 import lldb
 
-KERNEL_STACK_SIZE = 4 * 4096
+KERNEL_STACK_SIZE = 4096        # 1 page unless built for Xen PV (MACH_PV_PAGETABLES)
 IKS_SIZE = 8 * 8          # struct i386_kernel_state on x86_64: 8 longs
+TEXT_LO = 0xffffffff81000000
+TEXT_HI = 0xffffffff81100000
 TH_STATES = [(0x01, 'WAIT'), (0x02, 'SUSP'), (0x04, 'RUN'), (0x08, 'UNINT'),
              (0x10, 'HALTED'), (0x20, 'IDLE'), (0x0100, 'SWAPPED'),
              (0x0200, 'SW_COMING_IN')]
@@ -83,18 +85,22 @@ def machthreads(debugger, command, result, internal_dict):
                 pass
             out.append(line)
             if ks and (st & 0x01):
+                # The kernel is built without frame pointers: scan the
+                # thread's kernel stack, from the saved stack pointer up,
+                # for words that point into kernel code (return addresses,
+                # with the odd stale value).
                 iks = ks + KERNEL_STACK_SIZE - IKS_SIZE
                 rip = u64(process, iks + 3 * 8)
-                rbp = u64(process, iks + 2 * 8)
+                rsp = u64(process, iks + 1 * 8) or ks
                 frames = [sym(target, rip)]
-                for _ in range(14):
-                    if not rbp or rbp < 0xffffffff80000000:
-                        break
-                    ret = u64(process, rbp + 8)
-                    if not ret or ret < 0xffffffff80000000:
-                        break
-                    frames.append(sym(target, ret))
-                    rbp = u64(process, rbp)
+                a = max(rsp, ks)
+                while a < iks and len(frames) < 16:
+                    w = u64(process, a)
+                    if w and TEXT_LO <= w < TEXT_HI:
+                        name = sym(target, w)
+                        if not name.startswith('0x') and name != frames[-1]:
+                            frames.append(name)
+                    a += 8
                 out.append('      ' + ' < '.join(frames))
     result.AppendMessage('\n'.join(out))
 

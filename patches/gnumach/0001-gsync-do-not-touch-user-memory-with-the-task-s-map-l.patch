@@ -1,0 +1,124 @@
+From 9c6f35be8a97463d8f10f1ce6d4ed708dfbefc07 Mon Sep 17 00:00:00 2001
+From: Magnus Reimann <magnus.reimann@mailbox.org>
+Date: Sun, 6 Dec 2026 22:06:36 +0100
+Subject: [PATCH] gsync: do not touch user memory with the task's map locked
+
+gsync_wait and gsync_wake look the address up with vm_map_lookup and
+keep the task's map locked for reading while they copyin the expected
+value, or copyout the new one with GSYNC_MUTATE.  If that page is not
+resident, the copy faults, and vm_fault locks the same map for reading
+again.  Read locks are not recursive and give way to waiting writers:
+when another thread of the task waits to lock the map for writing
+(vm_deallocate, thread_terminate_release, an out-of-line message), the
+fault waits behind it, the writer waits for our read lock, and the
+thread also holds the bucket's kmutex, so every gsync_wake and
+gsync_wait hashing to that bucket stops too.
+
+Seen on Debian GNU/Hurd with 1 GB of memory and swap, where futex pages
+of rumpdisk were paged out: rumpdisk's threads stopped in this cycle,
+the writes to the swap partition never completed, and the whole system
+stopped.
+
+For a task-local address the key is the map and the address, which do
+not need the map lock: release it before touching user memory, and
+fault the word in first with no lock held, so that the copyin under
+the bucket lock normally finds it resident.  The check of the value and
+the queueing of the waiter stay under the bucket lock, so no wakeup can
+be missed.  Remote tasks keep using temp_mapping with the map locked,
+as before.
+
+* kern/gsync.c (gsync_wait): Unlock the map before reading a local
+address, after faulting it in.
+(gsync_wake): Unlock the map before writing to a local address.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ kern/gsync.c | 32 +++++++++++++++++++++++++-------
+ 1 file changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/kern/gsync.c b/kern/gsync.c
+index 73ada8c4..76974401 100644
+--- a/kern/gsync.c
++++ b/kern/gsync.c
+@@ -246,6 +246,21 @@ kern_return_t gsync_wait (task_t task, vm_offset_t addr,
+   /* We no longer need the lock on the VM object. */
+   vm_object_unlock (va.obj);
+ 
++  if (! remote)
++    {
++      /* Do not touch user memory with the task's map locked: a page
++       * fault on it takes the map lock for reading again, and that
++       * waits behind any thread waiting to lock the map for writing,
++       * which waits for us.  The key of a task-local address is the map
++       * and the address, which needs no lock.  Fault the word in first,
++       * with no lock held, so that the copyin under the bucket's lock
++       * normally finds it resident.  */
++      unsigned int value;
++
++      vm_map_unlock_read (task->map);
++      (void) copyin ((const void *) addr, &value, 4);
++    }
++
+   struct gsync_hbucket *hbp = gsync_buckets + bucket;
+   kmutex_lock (&hbp->lock, FALSE);
+ 
+@@ -260,7 +275,6 @@ kern_return_t gsync_wait (task_t task, vm_offset_t addr,
+ 
+       if (copyin ((const void *) addr, &value, 4))
+ 	{
+-	  vm_map_unlock_read (task->map);
+ 	  kmutex_unlock (&hbp->lock);
+ 	  return KERN_INVALID_ADDRESS;
+ 	}
+@@ -270,7 +284,6 @@ kern_return_t gsync_wait (task_t task, vm_offset_t addr,
+ 	{
+ 	  if (copyin ((const void *) (addr + 4), &value, 4))
+ 	    {
+-	      vm_map_unlock_read (task->map);
+ 	      kmutex_unlock (&hbp->lock);
+ 	      return KERN_INVALID_ADDRESS;
+ 	    }
+@@ -301,10 +314,10 @@ kern_return_t gsync_wait (task_t task, vm_offset_t addr,
+       /* Note that the call to 'vm_map_remove' will unreference
+        * the VM object, so we don't have to do it ourselves. */
+       vm_map_remove (kernel_map, paddr, paddr + PAGE_SIZE);
+-    }
+ 
+-  /* Done with the task's map. */
+-  vm_map_unlock_read (task->map);
++      /* Done with the task's map. */
++      vm_map_unlock_read (task->map);
++    }
+ 
+   if (! equal)
+     {
+@@ -383,6 +396,11 @@ kern_return_t gsync_wake (task_t task,
+   /* Done with the VM object lock. */
+   vm_object_unlock (va.obj);
+ 
++  /* As in gsync_wait, do not touch user memory (the copyout below) with
++   * the task's map locked.  */
++  if (current_task () == task)
++    vm_map_unlock_read (task->map);
++
+   kern_return_t ret = KERN_INVALID_ARGUMENT;
+   struct gsync_hbucket *hbp = gsync_buckets + bucket;
+ 
+@@ -417,12 +435,12 @@ kern_return_t gsync_wake (task_t task,
+       else if (copyout (&val, (void *) addr, 4))
+         {
+           kmutex_unlock (&hbp->lock);
+-          vm_map_unlock_read (task->map);
+           return KERN_INVALID_ADDRESS;
+         }
+     }
+ 
+-  vm_map_unlock_read (task->map);
++  if (current_task () != task)
++    vm_map_unlock_read (task->map);
+ 
+   int found = 0;
+   struct list *runp = gsync_find_key (&hbp->entries, &key, &found);
+-- 
+2.54.0 (Apple Git-157)
+

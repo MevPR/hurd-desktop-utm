@@ -1,0 +1,142 @@
+netdde: wire all memory and make every thread VM-privileged
+
+netdde shares interrupt lines with other drivers (in QEMU, IRQ 11 with
+the AHCI controller that rumpdisk drives).  libirqhelp acknowledges an
+interrupt only after the driver's handler returned, and the line stays
+masked until then, for every driver on it.  When the handler, or a
+netdde thread holding a lock it needs, waited for memory (a fault on
+paged-out memory, or an allocation while the kernel paused unprivileged
+allocations), the disk's interrupts stopped, writes to the swap
+partition never completed, the kernel never got memory back, and the
+system stopped.
+
+As rumpdisk does: wire_task_self, and thread_wire every thread.
+thread_wire only works on the calling thread, so pthread_create is
+interposed (exported from the executable, it also serves libirqhelp and
+the other shared libraries) to call it first in each new thread.
+
+Applies to netdde 0.0.20200330 (Debian 0.0.20200330-15).  Build as
+debian/rules does, with LINK_PROGRAM="gcc -no-pie":
+  make convert && make ARCH=amd64 CC=gcc LINK_PROGRAM="gcc -no-pie"
+
+--- a/Makefile	2026-12-07 01:00:06
++++ b/Makefile	2026-12-07 01:00:06
+@@ -5,11 +5,11 @@
+ 
+ TARGET         = netdde
+ 
+-SRC_C          = main.c machdev.c check_kernel.c
++SRC_C          = main.c machdev.c check_kernel.c netdde-wire.c
+ 
+ LIBS          += $(libmachdevdde_path) $(libmachdev_path) -ldde_linux26.o -ldde_linux26_net $(libddekit_path) -lfshelp -ltrivfs -lpciaccess -lz -lpthread -lshouldbeinlibc -lports $(libslab_path) $(libbpf_path)
+ CFLAGS        += -g -I$(PKGDIR)/include -I$(BUILDDIR)/include
+-LDFLAGS       += -g
++LDFLAGS       += -g -Wl,--export-dynamic-symbol=pthread_create
+ 
+ CFLAGS += -DCONFIG_B44_PCI -DCONFIG_8139TOO_8129
+ 
+--- a/main.c	2026-12-07 01:00:06
++++ b/main.c	2026-12-07 01:00:06
+@@ -11,8 +11,11 @@
+ 
+ int using_std = 1;
+ 
++extern void netdde_wire_init (void);
++
+ int main(int argc, char **argv)
+ {
++	netdde_wire_init();
+ 	check_kernel();
+ 
+ 	l4dde26_init();
+--- a/netdde-wire.c	1970-01-01 01:00:00
++++ b/netdde-wire.c	2026-12-07 01:00:06
+@@ -0,0 +1,88 @@
++/* Keep netdde from waiting for memory.
++
++   netdde shares interrupt lines with other drivers, in QEMU with the AHCI
++   disk controller that rumpdisk drives.  libirqhelp acknowledges an
++   interrupt only after the driver's handler returned, and the line stays
++   masked until then, for every driver on it.  If the handler or a thread
++   holding a lock it needs waits for a page (a fault on paged-out memory,
++   or an allocation while the kernel pauses unprivileged allocations), the
++   disk's interrupts never arrive, the writes to the swap partition never
++   complete, the kernel never gets the memory back and the whole system
++   stops.
++
++   So, as rumpdisk does: wire all of netdde's memory, and make every
++   thread VM-privileged.  thread_wire only works on the calling thread, so
++   pthread_create is interposed (the executable's definition also serves
++   the shared libraries, libirqhelp among them) to call it first in each
++   new thread.  */
++
++#define _GNU_SOURCE
++#include <dlfcn.h>
++#include <error.h>
++#include <hurd.h>
++#include <mach.h>
++#include <mach/mach_host.h>
++#include <pthread.h>
++#include <stdlib.h>
++
++extern error_t wire_task_self (void);
++
++static mach_port_t netdde_host_priv = MACH_PORT_NULL;
++
++static void
++netdde_wire_this_thread (void)
++{
++  if (netdde_host_priv != MACH_PORT_NULL)
++    {
++      mach_port_t self = mach_thread_self ();
++      thread_wire (netdde_host_priv, self, TRUE);
++      mach_port_deallocate (mach_task_self (), self);
++    }
++}
++
++struct netdde_start
++{
++  void *(*fn) (void *);
++  void *arg;
++};
++
++static void *
++netdde_thread_start (void *p)
++{
++  struct netdde_start s = *(struct netdde_start *) p;
++  free (p);
++  netdde_wire_this_thread ();
++  return s.fn (s.arg);
++}
++
++int
++pthread_create (pthread_t *thread, const pthread_attr_t *attr,
++		void *(*fn) (void *), void *arg)
++{
++  static int (*real) (pthread_t *, const pthread_attr_t *,
++		      void *(*) (void *), void *);
++  struct netdde_start *s;
++
++  if (real == NULL)
++    real = dlsym (RTLD_NEXT, "pthread_create");
++  s = malloc (sizeof *s);
++  if (s == NULL)
++    return real (thread, attr, fn, arg);
++  s->fn = fn;
++  s->arg = arg;
++  return real (thread, attr, netdde_thread_start, s);
++}
++
++void
++netdde_wire_init (void)
++{
++  error_t err;
++
++  err = get_privileged_ports (&netdde_host_priv, NULL);
++  if (err)
++    error (1, err, "cannot get the privileged host port");
++  err = wire_task_self ();
++  if (err)
++    error (1, err, "cannot lock all memory");
++  netdde_wire_this_thread ();
++}
